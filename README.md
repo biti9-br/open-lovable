@@ -1,26 +1,29 @@
-# Open Lovable
+# BITI9 Vibe Coding Studio
 
-Chat with AI to build React apps instantly. An example app made by the [Firecrawl](https://firecrawl.dev/?ref=open-lovable-github) team. For a complete cloud solution, check out [Lovable.dev](https://lovable.dev/) ❤️.
+Plataforma de automação e geração de código com IA. Transforme suas ideias em aplicações funcionais com tecnologia de ponta.
 
-<img src="https://media1.giphy.com/media/v1.Y2lkPTc5MGI3NjExbmZtaHFleGRsMTNlaWNydGdianI4NGQ4dHhyZjB0d2VkcjRyeXBucCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/ZFVLWMa6dVskQX0qu1/giphy.gif" alt="Open Lovable Demo" width="100%"/>
+## Características
+
+- 🚀 **Dual Mode**: Escolha entre Web Scraper (clone de sites) ou Vibe Coding (geração do zero)
+- 🎨 **Geração Inteligente**: IA avançada para criar código limpo e funcional
+- 💾 **Histórico de Sessões**: Salve e recupere seus projetos
+- 🔧 **Instruções do Sistema**: Configure prompts personalizados para todas as interações
+- 📦 **Download de Código**: Baixe seus projetos como arquivos ZIP prontos para uso
+- 🚀 **Deploy Automático**: Integração com GCP Cloud Run (mock)
+- 🔗 **API de Inicialização**: Inicie gerações via HTTP requests
 
 ## Setup
 
 1. **Clone & Install**
 ```bash
-git clone https://github.com/firecrawl/open-lovable.git
-cd open-lovable
-pnpm install  # or npm install / yarn install
+git clone https://github.com/biti9/vibe-coding-studio.git
+cd vibe-coding-studio
+npm install
 ```
 
-2. **Add `.env.local`**
+2. **Configure `.env.local`**
 
 ```env
-# =================================================================
-# REQUIRED
-# =================================================================
-FIRECRAWL_API_KEY=your_firecrawl_api_key    # https://firecrawl.dev
-
 # =================================================================
 # AI PROVIDER - Choose your LLM
 # =================================================================
@@ -30,26 +33,12 @@ OPENAI_API_KEY=your_openai_api_key        # https://platform.openai.com
 GROQ_API_KEY=your_groq_api_key            # https://console.groq.com
 
 # =================================================================
-# FAST APPLY (Optional - for faster edits)
-# =================================================================
-MORPH_API_KEY=your_morphllm_api_key    # https://morphllm.com/dashboard
-
-# =================================================================
 # SANDBOX PROVIDER - Choose ONE: Vercel (default) or E2B
 # =================================================================
 SANDBOX_PROVIDER=vercel  # or 'e2b'
 
 # Option 1: Vercel Sandbox (default)
-# Choose one authentication method:
-
-# Method A: OIDC Token (recommended for development)
-# Run `vercel link` then `vercel env pull` to get VERCEL_OIDC_TOKEN automatically
 VERCEL_OIDC_TOKEN=auto_generated_by_vercel_env_pull
-
-# Method B: Personal Access Token (for production or when OIDC unavailable)
-# VERCEL_TEAM_ID=team_xxxxxxxxx      # Your Vercel team ID 
-# VERCEL_PROJECT_ID=prj_xxxxxxxxx    # Your Vercel project ID
-# VERCEL_TOKEN=vercel_xxxxxxxxxxxx   # Personal access token from Vercel dashboard
 
 # Option 2: E2B Sandbox
 # E2B_API_KEY=your_e2b_api_key      # https://e2b.dev
@@ -57,11 +46,51 @@ VERCEL_OIDC_TOKEN=auto_generated_by_vercel_env_pull
 
 3. **Run**
 ```bash
-pnpm dev  # or npm run dev / yarn dev
+npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000)
 
-## License
+## Funcionalidades
+
+### 1. Menu Principal
+Escolha entre dois modos de trabalho:
+- **Web Scraper**: Clone e transforme websites existentes
+- **Vibe Coding**: Crie aplicações do zero com IA
+
+### 2. Instruções do Sistema
+Acesse `/admin/system-instructions` para configurar prompts que serão incluídos em todas as interações com a IA.
+
+### 3. Histórico de Sessões
+Salve suas sessões de trabalho e recupere-as posteriormente com todo o contexto preservado.
+
+### 4. Download de Código
+Baixe o código gerado como um arquivo ZIP completo com estrutura de projeto pronta para uso.
+
+### 5. Deploy (Mock)
+Simule o deployment para GCP Cloud Run com feedback visual do processo.
+
+### 6. API de Inicialização
+Inicie gerações programaticamente via HTTP:
+
+```bash
+POST http://localhost:3000/api/init-generation
+{
+  "prompt": "Create a landing page for a SaaS product"
+}
+```
+
+## Tecnologias
+
+- **Frontend**: Next.js 15, React 19, TailwindCSS
+- **AI**: Suporte para Gemini, Claude, GPT-4, Groq
+- **Sandbox**: Vercel Sandbox ou E2B
+- **Storage**: LocalStorage (instruções) + File-based (histórico)
+
+## Licença
 
 MIT
+
+---
+
+© 2024 BITI9 - Business IT Innovation. Transformando empresas através da automação.

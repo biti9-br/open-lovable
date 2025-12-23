@@ -3,7 +3,7 @@ import { Inter, Roboto_Mono } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
 
-const inter = Inter({ 
+const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter"
 });
@@ -26,8 +26,8 @@ const robotoMono = Roboto_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Open Lovable v3",
-  description: "Re-imagine any website in seconds with AI-powered website builder.",
+  title: "BITI9 - Vibe Coding Studio",
+  description: "Plataforma de automação e geração de código com IA. Transforme suas ideias em aplicações funcionais com tecnologia de ponta.",
 };
 
 export default function RootLayout({

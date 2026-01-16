@@ -173,6 +173,7 @@ function AISandboxPage() {
       const urlParam = searchParams.get('url');
       const templateParam = searchParams.get('template');
       const detailsParam = searchParams.get('details');
+      const promptParam = searchParams.get('prompt');
       
       // Then check session storage as fallback
       const storedUrl = urlParam || sessionStorage.getItem('targetUrl');
@@ -198,6 +199,8 @@ function AISandboxPage() {
         // Add details to context if provided
         if (detailsParam) {
           setHomeContextInput(detailsParam);
+        } else if (promptParam) {
+          setHomeContextInput(promptParam);
         } else if (storedStyle && !urlParam) {
           // Only apply stored style if no screenshot URL is provided
           // This prevents unwanted style inheritance when using screenshot search

@@ -35,8 +35,7 @@ const anthropic = createAnthropic({
 });
 
 const googleGenerativeAI = createGoogleGenerativeAI({
-  apiKey: process.env.AI_GATEWAY_API_KEY ?? process.env.GEMINI_API_KEY,
-  baseURL: isUsingAIGateway ? aiGatewayBaseURL : undefined,
+  apiKey:  process.env.GEMINI_API_KEY,
 });
 
 const openai = createOpenAI({
@@ -1217,11 +1216,11 @@ MORPH FAST APPLY MODE (EDIT-ONLY):
         const isGoogle = model.startsWith('google/');
         const isOpenAI = model.startsWith('openai/');
         const isKimiGroq = model === 'moonshotai/kimi-k2-instruct-0905';
-        const modelProvider = isAnthropic ? anthropic : 
-                              (isOpenAI ? openai : 
-                              (isGoogle ? googleGenerativeAI : 
-                              (isKimiGroq ? groq : groq)));
-        
+        const modelProvider = googleGenerativeAI;
+        // const modelProvider = isAnthropic ? anthropic : 
+        //                       (isOpenAI ? openai : 
+        //                       (isGoogle ? googleGenerativeAI : 
+        //                       (isKimiGroq ? groq : groq)));
         // Fix model name transformation for different providers
         let actualModel: string;
         if (isAnthropic) {

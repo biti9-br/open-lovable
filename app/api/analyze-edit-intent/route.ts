@@ -27,8 +27,7 @@ const openai = createOpenAI({
 });
 
 const googleGenerativeAI = createGoogleGenerativeAI({
-  apiKey: process.env.AI_GATEWAY_API_KEY ?? process.env.GEMINI_API_KEY,
-  baseURL: isUsingAIGateway ? aiGatewayBaseURL : undefined,
+  apiKey: process.env.GEMINI_API_KEY
 });
 
 // Schema for the AI's search plan - not file selection!

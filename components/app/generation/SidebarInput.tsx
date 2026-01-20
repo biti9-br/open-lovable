@@ -1,20 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { appConfig } from "@/config/app.config";
 
 interface SidebarInputProps {
   onSubmit: (url: string, style: string, model: string, instructions?: string) => void;
   disabled?: boolean;
+  initialInstructions?: string;
 }
 
-export default function SidebarInput({ onSubmit, disabled = false }: SidebarInputProps) {
+export default function SidebarInput({ onSubmit, disabled = false, initialInstructions = "" }: SidebarInputProps) {
   const [url, setUrl] = useState<string>("");
   const [selectedStyle, setSelectedStyle] = useState<string>("1");
   const [selectedModel, setSelectedModel] = useState<string>(appConfig.ai.defaultModel);
-  const [additionalInstructions, setAdditionalInstructions] = useState<string>("");
+  const [additionalInstructions, setAdditionalInstructions] = useState<string>(initialInstructions);
   const [isValidUrl, setIsValidUrl] = useState<boolean>(false);
+
+  // Sync with initialInstructions if it changes from parent
+  useEffect(() => {
+    if (initialInstructions) {
+      setAdditionalInstructions(initialInstructions);
+    }
+  }, [initialInstructions]);
 
   // Simple URL validation - currently unused but keeping for future use
   // const validateUrl = (urlString: string) => {

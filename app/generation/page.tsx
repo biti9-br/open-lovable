@@ -26,6 +26,14 @@ import {
 import { motion } from 'framer-motion';
 import CodeApplicationProgress, { type CodeApplicationState } from '@/components/CodeApplicationProgress';
 
+interface InitialGenerationData {
+  url?: string;
+  template?: string;
+  details?: string;
+  prompt?: string;
+  model?: string;
+}
+
 interface SandboxData {
   sandboxId: string;
   url: string;
@@ -60,7 +68,11 @@ interface ScrapeData {
   error?: string;
 }
 
-function AISandboxPage() {
+interface AISandboxPageProps {
+  initialData?: InitialGenerationData;
+}
+
+function AISandboxPage({ initialData }: AISandboxPageProps = {}) {
   const [sandboxData, setSandboxData] = useState<SandboxData | null>(null);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState({ text: 'Not connected', active: false });
@@ -160,102 +172,211 @@ function AISandboxPage() {
   // Store flag to trigger generation after component mounts
   const [shouldAutoGenerate, setShouldAutoGenerate] = useState(false);
 
+  // Initialization control states for prompt pre-fill
+  const [isInitializing, setIsInitializing] = useState(true);
+  const [initializationStage, setInitializationStage] = useState<'loading' | 'sandbox-creating' | 'ready' | 'error'>('loading');
+  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+
+  const fetchInitializationData = async (initSessionId: string) => {
+    try {
+      const response = await fetch(`/api/init-generation?session=${initSessionId}`);
+      const data = await response.json();
+      
+      if (data.success) {
+        return {
+          url: data.url,
+          template: data.template,
+          details: data.details,
+          prompt: data.prompt,
+          model: data.model
+        };
+      }
+      return null;
+    } catch (error) {
+      console.error('Failed to fetch initialization data:', error);
+      return null;
+    }
+  };
+
   // Clear old conversation data on component mount and create/restore sandbox
+  
+// useEffect modificado - substitua o useEffect existente que tem o comentário "Clear old conversation data on component mount and create/restore sandbox"
   useEffect(() => {
     let isMounted = true;
-    let sandboxCreated = false; // Track if sandbox was created in this effect
+    let sandboxCreated = false;
 
     const initializePage = async () => {
       // Prevent double execution in React StrictMode
       if (sandboxCreated) return;
       
-      // First check URL parameters (from home page navigation)
-      const urlParam = searchParams.get('url');
-      const templateParam = searchParams.get('template');
-      const detailsParam = searchParams.get('details');
+      // RESET ALL LOADING AND UI STATES
+      setLoading(false);
+      setLoadingStage(null);
+      setIsStartingNewGeneration(false);
+      setShowLoadingBackground(false);
+      setUrlStatus([]);
+      setResponseArea([]);
+      setHomeScreenFading(false);
+      setHasInitialSubmission(false);
+      
+      // Set initial loading state
+      setIsInitializing(true);
+      setInitializationStage('loading');
+      
+      // CRITICAL: Detect prompt parameter FIRST before any async operations
       const promptParam = searchParams.get('prompt');
-      
-      // Then check session storage as fallback
-      const storedUrl = urlParam || sessionStorage.getItem('targetUrl');
-      const storedStyle = templateParam || sessionStorage.getItem('selectedStyle');
-      const storedModel = sessionStorage.getItem('selectedModel');
-      const storedInstructions = sessionStorage.getItem('additionalInstructions');
-      
-      if (storedUrl) {
-        // Mark that we have an initial submission since we're loading with a URL
-        setHasInitialSubmission(true);
-        
-        // Clear sessionStorage after reading  
-        sessionStorage.removeItem('targetUrl');
-        sessionStorage.removeItem('selectedStyle');
-        sessionStorage.removeItem('selectedModel');
-        sessionStorage.removeItem('additionalInstructions');
-        // Note: Don't clear siteMarkdown here, it will be cleared when used
-        
-        // Set the values in the component state
-        setHomeUrlInput(storedUrl);
-        setSelectedStyle(storedStyle || 'modern');
-        
-        // Add details to context if provided
-        if (detailsParam) {
-          setHomeContextInput(detailsParam);
-        } else if (promptParam) {
-          setHomeContextInput(promptParam);
-        } else if (storedStyle && !urlParam) {
-          // Only apply stored style if no screenshot URL is provided
-          // This prevents unwanted style inheritance when using screenshot search
-          const styleNames: Record<string, string> = {
-            '1': 'Glassmorphism',
-            '2': 'Neumorphism',
-            '3': 'Brutalism',
-            '4': 'Minimalist',
-            '5': 'Dark Mode',
-            '6': 'Gradient Rich',
-            '7': '3D Depth',
-            '8': 'Retro Wave',
-            'modern': 'Modern clean and minimalist',
-            'playful': 'Fun colorful and playful',
-            'professional': 'Corporate professional and sleek',
-            'artistic': 'Creative artistic and unique'
-          };
-          const styleName = styleNames[storedStyle] || storedStyle;
-          let contextString = `${styleName} style design`;
-          
-          // Add additional instructions if provided
-          if (storedInstructions) {
-            contextString += `. ${storedInstructions}`;
-          }
-          
-          setHomeContextInput(contextString);
-        } else if (storedInstructions && !urlParam) {
-          // Apply only instructions if no style but instructions are provided
-          // and no screenshot URL is provided
-          setHomeContextInput(storedInstructions);
-        }
-        
-        if (storedModel) {
-          setAiModel(storedModel);
-        }
-        
-        // Skip the home screen and go directly to builder
-        setShowHomeScreen(false);
-        setHomeScreenFading(false);
-        
-        // Set flag to auto-trigger generation after component updates
-        setShouldAutoGenerate(true);
-        
-        // Also set autoStart flag for the effect
-        sessionStorage.setItem('autoStart', 'true');
+      if (promptParam) {
+        setPendingPrompt(promptParam);
+        console.log('[init] Prompt detected, will be applied after initialization:', promptParam);
       }
       
+      // NOVA LÓGICA: Check for initialization session first
+      const initParam = searchParams.get('init');
+      if (initParam) {
+        console.log('[home] Found init session parameter:', initParam);
+        const initData = await fetchInitializationData(initParam);
+        
+        if (initData && isMounted) {
+          console.log('[home] Using initialization data:', initData);
+          
+          if (initData.url) {
+            setHasInitialSubmission(true);
+            setHomeUrlInput(initData.url);
+            setSelectedStyle(initData.template || 'modern');
+            
+            if (initData.details) {
+              setPendingPrompt(initData.details);
+            } else if (initData.prompt) {
+              setPendingPrompt(initData.prompt);
+            }
+            
+            if (initData.model) {
+              setAiModel(initData.model);
+            }
+            
+            // PRE-FILL ONLY: Don't skip home screen and don't auto-generate
+            // We just set the input and stay on the home screen
+            // setShowHomeScreen(false);
+            // setHomeScreenFading(false);
+            // setShouldAutoGenerate(true);
+            // sessionStorage.setItem('autoStart', 'true');
+            
+            console.log('[home] Pre-filling prompt from session:', initData.details || initData.prompt);
+          }
+        }
+      } else {
+        // LÓGICA EXISTENTE: Fallback to URL parameters and session storage
+        // First check if initialData was passed as props
+        if (initialData) {
+          // Use props data instead of URL params or session storage
+          if (initialData.url) {
+            setHasInitialSubmission(true);
+            setHomeUrlInput(initialData.url);
+            setSelectedStyle(initialData.template || 'modern');
+            
+            if (initialData.details) {
+              setPendingPrompt(initialData.details);
+            } else if (initialData.prompt) {
+              setPendingPrompt(initialData.prompt);
+            }
+            
+            if (initialData.model) {
+              setAiModel(initialData.model);
+            }
+            
+            // Skip the home screen and go directly to builder
+            setShowHomeScreen(false);
+            setHomeScreenFading(false);
+            
+            // Set flag to auto-trigger generation after component updates
+            setShouldAutoGenerate(true);
+            
+            // Also set autoStart flag for the effect
+            sessionStorage.setItem('autoStart', 'true');
+          }
+        } else {
+          // Fallback to URL parameters and session storage
+          const urlParam = searchParams.get('url');
+          const templateParam = searchParams.get('template');
+          const detailsParam = searchParams.get('details');
+          const promptParam = searchParams.get('prompt');
+          
+          // Then check session storage as fallback
+          const storedUrl = urlParam || sessionStorage.getItem('targetUrl');
+          const storedStyle = templateParam || sessionStorage.getItem('selectedStyle');
+          const storedModel = sessionStorage.getItem('selectedModel');
+          const storedInstructions = sessionStorage.getItem('additionalInstructions');
+        
+          if (storedUrl) {
+            // Mark that we have an initial submission since we're loading with a URL
+            setHasInitialSubmission(true);
+            
+            // Clear sessionStorage after reading  
+            sessionStorage.removeItem('targetUrl');
+            sessionStorage.removeItem('selectedStyle');
+            sessionStorage.removeItem('selectedModel');
+            sessionStorage.removeItem('additionalInstructions');
+            
+            // Set the values in the component state
+            setHomeUrlInput(storedUrl);
+            setSelectedStyle(storedStyle || 'modern');
+            
+            // Add details to context if provided
+            if (detailsParam) {
+              setPendingPrompt(detailsParam);
+            } else if (promptParam) {
+              setPendingPrompt(promptParam);
+            } else if (storedStyle && !urlParam) {
+              // Only apply stored style if no screenshot URL is provided
+              const styleNames: Record<string, string> = {
+                '1': 'Glassmorphism',
+                '2': 'Neumorphism',
+                '3': 'Brutalism',
+                '4': 'Minimalist',
+                '5': 'Dark Mode',
+                '6': 'Gradient Rich',
+                '7': '3D Depth',
+                '8': 'Retro Wave',
+                'modern': 'Modern clean and minimalist',
+                'playful': 'Fun colorful and playful',
+                'professional': 'Corporate professional and sleek',
+                'artistic': 'Creative artistic and unique'
+              };
+              const styleName = styleNames[storedStyle] || storedStyle;
+              let contextString = `${styleName} style design`;
+              
+              // Add additional instructions if provided
+              if (storedInstructions) {
+                contextString += `. ${storedInstructions}`;
+              }
+              
+              setPendingPrompt(contextString);
+            } else if (storedInstructions && !urlParam) {
+              setPendingPrompt(storedInstructions);
+            }
+            
+            if (storedModel) {
+              setAiModel(storedModel);
+            }
+            
+            console.log('[home] Pre-filling prompt from storage or params');
+          } else if (promptParam) {
+            // Direct prompt parameter support - just pre-fill, don't hide the input
+            setPendingPrompt(promptParam);
+            console.log('[home] Pre-filling prompt from direct URL param:', promptParam);
+          }
+        }
+      }
+    
       // Clear old conversation
       try {
-        await fetch('/api/conversation-state', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'clear-old' })
-        });
-        console.log('[home] Cleared old conversation data on mount');
+        // await fetch('/api/conversation-state', {
+        //   method: 'POST',
+        //   headers: { 'Content-Type': 'application/json' },
+        //   body: JSON.stringify({ action: 'clear-old' })
+        // });
+        // console.log('[home] Cleared old conversation data on mount');
+        console.log('[home] Old conversation data not cleared on mount');
       } catch (error) {
         console.error('[ai-sandbox] Failed to clear old conversation:', error);
         if (isMounted) {
@@ -269,11 +390,10 @@ function AISandboxPage() {
       const sandboxIdParam = searchParams.get('sandbox');
       
       setLoading(true);
+      setInitializationStage('sandbox-creating');
       try {
         if (sandboxIdParam) {
           console.log('[home] Attempting to restore sandbox:', sandboxIdParam);
-          // For now, just create a new sandbox - you could enhance this to actually restore
-          // the specific sandbox if your backend supports it
           sandboxCreated = true;
           await createSandbox(true);
         } else {
@@ -283,30 +403,35 @@ function AISandboxPage() {
         }
         
         // If we have a URL from the home page, mark for automatic start
-        if (storedUrl && isMounted) {
-          // We'll trigger the generation after the component is fully mounted
-          // and the startGeneration function is defined
+        const currentStoredUrl = searchParams.get('url') || sessionStorage.getItem('targetUrl');
+        if (currentStoredUrl && isMounted) {
           sessionStorage.setItem('autoStart', 'true');
         }
       } catch (error) {
         console.error('[ai-sandbox] Failed to create or restore sandbox:', error);
+        setInitializationStage('error');
         if (isMounted) {
           addChatMessage('Failed to create or restore sandbox.', 'error');
         }
       } finally {
         if (isMounted) {
           setLoading(false);
+          // Mark initialization as complete (ready or error)
+          if (initializationStage !== 'error') {
+            setInitializationStage('ready');
+            console.log('[init] Initialization complete, page is ready');
+          }
+          setIsInitializing(false);
         }
       }
     };
-    
+  
     initializePage();
 
     return () => {
       isMounted = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Run only on mount
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   
   useEffect(() => {
     // Handle Escape key for home screen
@@ -335,6 +460,20 @@ function AISandboxPage() {
     }
   }, [showHomeScreen, homeUrlInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Auto-focus prompt field on mount if requested via URL
+  useEffect(() => {
+    const shouldFocus = searchParams.get('autoFocus') === 'true' || searchParams.get('prompt');
+    if (shouldFocus && showHomeScreen && initializationStage === 'ready') {
+      setTimeout(() => {
+        const textarea = document.querySelector('textarea');
+        if (textarea) {
+          textarea.focus();
+          console.log('[home] Auto-focused prompt field');
+        }
+      }, 500);
+    }
+  }, [showHomeScreen, searchParams, initializationStage]);
+
   // Auto-start generation if flagged
   useEffect(() => {
     const autoStart = sessionStorage.getItem('autoStart');
@@ -348,6 +487,31 @@ function AISandboxPage() {
     }
   }, [showHomeScreen, homeUrlInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Populate prompt field after initialization completes
+  useEffect(() => {
+    // Only execute when:
+    // 1. Initialization is complete (stage === 'ready')
+    // 2. We have a pending prompt to apply
+    // 3. The SidebarInput is visible (!hasInitialSubmission)
+    
+    if (
+      initializationStage === 'ready' && 
+      pendingPrompt
+    ) {
+      console.log('[prompt-fill] Applying prompt after initialization:', pendingPrompt);
+      
+      // Se ainda não houve submissão inicial, preenche o contexto da sidebar
+      if (!hasInitialSubmission) {
+        setHomeContextInput(pendingPrompt);
+      }
+      
+      // Preenche o HeroInput (chat) independente de já ter submetido ou não
+      // Isso permite que o usuário edite o prompt inicial para uma nova instrução
+      setAiChatInput(pendingPrompt);
+      
+      setPendingPrompt(null); // Clear to prevent re-application
+    }
+  }, [initializationStage, pendingPrompt, hasInitialSubmission]);
 
   useEffect(() => {
     // Only check sandbox status on mount if we don't already have sandboxData
@@ -1092,57 +1256,6 @@ Tip: I automatically detect and install npm packages from your code imports (lik
       console.error('[fetchSandboxFiles] Error fetching files:', error);
     }
   };
-  
-//   const restartViteServer = async () => {
-//     try {
-//       addChatMessage('Restarting Vite dev server...', 'system');
-//       
-//       const response = await fetch('/api/restart-vite', {
-//         method: 'POST',
-//         headers: { 'Content-Type': 'application/json' }
-//       });
-//       
-//       if (response.ok) {
-//         const data = await response.json();
-//         if (data.success) {
-//           addChatMessage('✓ Vite dev server restarted successfully!', 'system');
-//           
-//           // Refresh the iframe after a short delay
-//           setTimeout(() => {
-//             if (iframeRef.current && sandboxData?.url) {
-//               iframeRef.current.src = `${sandboxData.url}?t=${Date.now()}`;
-//             }
-//           }, 2000);
-//         } else {
-//           addChatMessage(`Failed to restart Vite: ${data.error}`, 'error');
-//         }
-//       } else {
-//         addChatMessage('Failed to restart Vite server', 'error');
-//       }
-//     } catch (error) {
-//       console.error('[restartViteServer] Error:', error);
-//       addChatMessage(`Error restarting Vite: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
-//     }
-//   };
-
-//   const applyCode = async () => {
-//     const code = promptInput.trim();
-//     if (!code) {
-//       log('Please enter some code first', 'error');
-//       addChatMessage('No code to apply. Please generate code first.', 'system');
-//       return;
-//     }
-//     
-//     // Prevent double clicks
-//     if (loading) {
-//       console.log('[applyCode] Already loading, skipping...');
-//       return;
-//     }
-//     
-//     // Determine if this is an edit based on whether we have applied code before
-//     const isEdit = conversationContext.appliedCode.length > 0;
-//     await applyGeneratedCode(code, isEdit);
-//   };
 
   const renderMainContent = () => {
     if (activeTab === 'generation' && (generationProgress.isGenerating || generationProgress.files.length > 0)) {
@@ -2254,347 +2367,6 @@ Tip: I automatically detect and install npm packages from your code imports (lik
     }
   };
 
-//   const clearChatHistory = () => {
-//     setChatMessages([{
-//       content: 'Chat history cleared. How can I help you?',
-//       type: 'system',
-//       timestamp: new Date()
-//     }]);
-//   };
-// 
-
-//   const cloneWebsite = async () => {
-//     let url = urlInput.trim();
-//     if (!url) {
-//       setUrlStatus(prev => [...prev, 'Please enter a URL']);
-//       return;
-//     }
-//     
-//     if (!url.match(/^https?:\/\//i)) {
-//       url = 'https://' + url;
-//     }
-//     
-//     setUrlStatus([`Using: ${url}`, 'Starting to scrape...']);
-//     
-//     setUrlOverlayVisible(false);
-//     
-//     // Remove protocol for cleaner display
-//     const cleanUrl = url.replace(/^https?:\/\//i, '');
-//     addChatMessage(`Starting to clone ${cleanUrl}...`, 'system');
-//     
-//     // Capture screenshot immediately and switch to preview tab
-//     captureUrlScreenshot(url);
-//     
-//     try {
-//       addChatMessage('Scraping website content...', 'system');
-//       const scrapeResponse = await fetch('/api/scrape-url-enhanced', {
-//         method: 'POST',
-//         headers: { 'Content-Type': 'application/json' },
-//         body: JSON.stringify({ url })
-//       });
-//       
-//       if (!scrapeResponse.ok) {
-//         throw new Error(`Scraping failed: ${scrapeResponse.status}`);
-//       }
-//       
-//       const scrapeData = await scrapeResponse.json();
-//       
-//       if (!scrapeData.success) {
-//         throw new Error(scrapeData.error || 'Failed to scrape website');
-//       }
-//       
-//       addChatMessage(`Scraped ${scrapeData.content.length} characters from ${url}`, 'system');
-//       
-//       // Clear preparing design state and switch to generation tab
-//       setIsPreparingDesign(false);
-//       setActiveTab('generation');
-//       
-//       setConversationContext(prev => ({
-//         ...prev,
-//         scrapedWebsites: [...prev.scrapedWebsites, {
-//           url,
-//           content: scrapeData,
-//           timestamp: new Date()
-//         }],
-//         currentProject: `Clone of ${url}`
-//       }));
-//       
-//       // Start sandbox creation in parallel with code generation
-//       let sandboxPromise: Promise<any> | null = null;
-//       if (!sandboxData) {
-//         addChatMessage('Creating sandbox while generating your React app...', 'system');
-//         sandboxPromise = createSandbox(true);
-//       }
-//       
-//       addChatMessage('Analyzing and generating React recreation...', 'system');
-//       
-//       const recreatePrompt = `I scraped this website and want you to recreate it as a modern React application.
-// 
-// URL: ${url}
-// 
-// SCRAPED CONTENT:
-// ${scrapeData.content}
-// 
-// ${homeContextInput ? `ADDITIONAL CONTEXT/REQUIREMENTS FROM USER:
-// ${homeContextInput}
-// 
-// Please incorporate these requirements into the design and implementation.` : ''}
-// 
-// REQUIREMENTS:
-// 1. Create a COMPLETE React application with App.jsx as the main component
-// 2. App.jsx MUST import and render all other components
-// 3. Recreate the main sections and layout from the scraped content
-// 4. ${homeContextInput ? `Apply the user's context/theme: "${homeContextInput}"` : `Use a modern dark theme with excellent contrast:
-//    - Background: #0a0a0a
-//    - Text: #ffffff
-//    - Links: #60a5fa
-//    - Accent: #3b82f6`}
-// 5. Make it fully responsive
-// 6. Include hover effects and smooth transitions
-// 7. Create separate components for major sections (Header, Hero, Features, etc.)
-// 8. Use semantic HTML5 elements
-// 
-// IMPORTANT CONSTRAINTS:
-// - DO NOT use React Router or any routing libraries
-// - Use regular <a> tags with href="#section" for navigation, NOT Link or NavLink components
-// - This is a single-page application, no routing needed
-// - ALWAYS create src/App.jsx that imports ALL components
-// - Each component should be in src/components/
-// - Use Tailwind CSS for ALL styling (no custom CSS files)
-// - Make sure the app actually renders visible content
-// - Create ALL components that you reference in imports
-// 
-// IMAGE HANDLING RULES:
-// - When the scraped content includes images, USE THE ORIGINAL IMAGE URLS whenever appropriate
-// - Keep existing images from the scraped site (logos, product images, hero images, icons, etc.)
-// - Use the actual image URLs provided in the scraped content, not placeholders
-// - Only use placeholder images or generic services when no real images are available
-// - For company logos and brand images, ALWAYS use the original URLs to maintain brand identity
-// - If scraped data contains image URLs, include them in your img tags
-// - Example: If you see "https://example.com/logo.png" in the scraped content, use that exact URL
-// 
-// Focus on the key sections and content, making it clean and modern while preserving visual assets.`;
-//       
-//       setGenerationProgress(prev => ({
-//         isGenerating: true,
-//         status: 'Initializing AI...',
-//         components: [],
-//         currentComponent: 0,
-//         streamedCode: '',
-//         isStreaming: true,
-//         isThinking: false,
-//         thinkingText: undefined,
-//         thinkingDuration: undefined,
-//         // Keep previous files until new ones are generated
-//         files: prev.files || [],
-//         currentFile: undefined,
-//         lastProcessedPosition: 0
-//       }));
-//       
-//       // Switch to generation tab when starting
-//       setActiveTab('generation');
-//       
-//       const aiResponse = await fetch('/api/generate-ai-code-stream', {
-//         method: 'POST',
-//         headers: { 'Content-Type': 'application/json' },
-//         body: JSON.stringify({
-//           prompt: recreatePrompt,
-//           model: aiModel,
-//           context: {
-//             sandboxId: sandboxData?.id,
-//             structure: structureContent,
-//             conversationContext: conversationContext
-//           }
-//         })
-//       });
-//       
-//       if (!aiResponse.ok) {
-//         throw new Error(`AI generation failed: ${aiResponse.status}`);
-//       }
-//       
-//       const reader = aiResponse.body?.getReader();
-//       const decoder = new TextDecoder();
-//       let generatedCode = '';
-//       let explanation = '';
-//       
-//       if (reader) {
-//         while (true) {
-//           const { done, value } = await reader.read();
-//           if (done) break;
-//           
-//           const chunk = decoder.decode(value);
-//           const lines = chunk.split('\n');
-//           
-//           for (const line of lines) {
-//             if (line.startsWith('data: ')) {
-//               try {
-//                 const data = JSON.parse(line.slice(6));
-//                 
-//                 if (data.type === 'status') {
-//                   setGenerationProgress(prev => ({ ...prev, status: data.message }));
-//                 } else if (data.type === 'thinking') {
-//                   setGenerationProgress(prev => ({ 
-//                     ...prev, 
-//                     isThinking: true,
-//                     thinkingText: (prev.thinkingText || '') + data.text
-//                   }));
-//                 } else if (data.type === 'thinking_complete') {
-//                   setGenerationProgress(prev => ({ 
-//                     ...prev, 
-//                     isThinking: false,
-//                     thinkingDuration: data.duration
-//                   }));
-//                 } else if (data.type === 'conversation') {
-//                   // Add conversational text to chat only if it's not code
-//                   let text = data.text || '';
-//                   
-//                   // Remove package tags from the text
-//                   text = text.replace(/<package>[^<]*<\/package>/g, '');
-//                   text = text.replace(/<packages>[^<]*<\/packages>/g, '');
-//                   
-//                   // Filter out any XML tags and file content that slipped through
-//                   if (!text.includes('<file') && !text.includes('import React') && 
-//                       !text.includes('export default') && !text.includes('className=') &&
-//                       text.trim().length > 0) {
-//                     addChatMessage(text.trim(), 'ai');
-//                   }
-//                 } else if (data.type === 'stream' && data.raw) {
-//                   setGenerationProgress(prev => ({ 
-//                     ...prev, 
-//                     streamedCode: prev.streamedCode + data.text,
-//                     lastProcessedPosition: prev.lastProcessedPosition || 0
-//                   }));
-//                 } else if (data.type === 'component') {
-//                   setGenerationProgress(prev => ({
-//                     ...prev,
-//                     status: `Generated ${data.name}`,
-//                     components: [...prev.components, { 
-//                       name: data.name,
-//                       path: data.path,
-//                       completed: true
-//                     }],
-//                     currentComponent: prev.currentComponent + 1
-//                   }));
-//                 } else if (data.type === 'complete') {
-//                   generatedCode = data.generatedCode;
-//                   explanation = data.explanation;
-//                   
-//                   // Save the last generated code
-//                   setConversationContext(prev => ({
-//                     ...prev,
-//                     lastGeneratedCode: generatedCode
-//                   }));
-//                 }
-//               } catch (e) {
-//                 console.error('Error parsing streaming data:', e);
-//               }
-//             }
-//           }
-//         }
-//       }
-//       
-//       setGenerationProgress(prev => ({
-//         ...prev,
-//         isGenerating: false,
-//         isStreaming: false,
-//         status: 'Generation complete!',
-//         isEdit: prev.isEdit
-//       }));
-//       
-//       if (generatedCode) {
-//         addChatMessage('AI recreation generated!', 'system');
-//         
-//         // Add the explanation to chat if available
-//         if (explanation && explanation.trim()) {
-//           addChatMessage(explanation, 'ai');
-//         }
-//         
-//         setPromptInput(generatedCode);
-//         // Don't show the Generated Code panel by default
-//         // setLeftPanelVisible(true);
-//         
-//         // Wait for sandbox creation if it's still in progress
-//         let activeSandboxData = sandboxData;
-//         if (sandboxPromise) {
-//           addChatMessage('Waiting for sandbox to be ready...', 'system');
-//           try {
-//             const newSandboxData = await sandboxPromise;
-//             if (newSandboxData) {
-//               activeSandboxData = newSandboxData;
-//             }
-//             // Remove the waiting message
-//             setChatMessages(prev => prev.filter(msg => msg.content !== 'Waiting for sandbox to be ready...'));
-//           } catch (error: any) {
-//             addChatMessage('Sandbox creation failed. Cannot apply code.', 'system');
-//             throw error;
-//           }
-//         }
-//         
-//         // Only apply code if we have sandbox data
-//         if (activeSandboxData) {
-//           // First application for cloned site should not be in edit mode
-//           await applyGeneratedCode(generatedCode, false);
-//         }
-//         
-//         addChatMessage(
-//           `Successfully recreated ${url} as a modern React app${homeContextInput ? ` with your requested context: "${homeContextInput}"` : ''}! The scraped content is now in my context, so you can ask me to modify specific sections or add features based on the original site.`, 
-//           'ai',
-//           {
-//             scrapedUrl: url,
-//             scrapedContent: scrapeData,
-//             generatedCode: generatedCode
-//           }
-//         );
-//         
-//         setUrlInput('');
-//         setUrlStatus([]);
-//         setHomeContextInput('');
-//         
-//         // Clear generation progress and all screenshot/design states
-//         setGenerationProgress(prev => ({
-//           ...prev,
-//           isGenerating: false,
-//           isStreaming: false,
-//           status: 'Generation complete!'
-//         }));
-//         
-//         // Clear screenshot and preparing design states to prevent them from showing on next run
-//         setUrlScreenshot(null);
-//         setIsPreparingDesign(false);
-//         setTargetUrl('');
-//         setScreenshotError(null);
-//         setLoadingStage(null); // Clear loading stage
-//         setShowLoadingBackground(false); // Clear loading background
-//         
-//         setTimeout(() => {
-//           // Switch back to preview tab but keep files
-//           setActiveTab('preview');
-//         }, 1000); // Show completion briefly then switch
-//       } else {
-//         throw new Error('Failed to generate recreation');
-//       }
-//       
-//     } catch (error: any) {
-//       addChatMessage(`Failed to clone website: ${error.message}`, 'system');
-//       setUrlStatus([]);
-//       setIsPreparingDesign(false);
-//       // Clear all states on error
-//       setUrlScreenshot(null);
-//       setTargetUrl('');
-//       setScreenshotError(null);
-//       setLoadingStage(null);
-//       setGenerationProgress(prev => ({
-//         ...prev,
-//         isGenerating: false,
-//         isStreaming: false,
-//         status: '',
-//         // Keep files to display in sidebar
-//         files: prev.files
-//       }));
-//       setActiveTab('preview');
-//     }
-//   };
-
   const captureUrlScreenshot = async (url: string) => {
     setIsCapturingScreenshot(true);
     setScreenshotError(null);
@@ -3283,6 +3055,42 @@ Focus on the key sections and content, making it clean and modern.`;
 
   return (
     <HeaderProvider>
+      {/* Loading Screen - Show during initialization */}
+      {isInitializing && (
+        <div className="flex items-center justify-center min-h-screen bg-gradient-to-br from-orange-50 via-white to-gray-50">
+          <div className="text-center max-w-md px-6">
+            {/* Animated Spinner */}
+            <div className="mb-6">
+              <div className="w-20 h-20 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
+            </div>
+            
+            {/* Stage-based Title */}
+            <h2 className="text-2xl font-bold text-gray-800 mb-3">
+              {initializationStage === 'loading' && 'Preparando ambiente...'}
+              {initializationStage === 'sandbox-creating' && 'Criando sandbox...'}
+              {initializationStage === 'error' && 'Erro na inicialização'}
+            </h2>
+            
+            {/* Stage-based Description */}
+            <p className="text-sm text-gray-600 mb-4">
+              {initializationStage === 'loading' && 'Carregando configurações iniciais'}
+              {initializationStage === 'sandbox-creating' && 'Configurando ambiente de desenvolvimento (isso pode levar até 30 segundos)'}
+              {initializationStage === 'error' && 'Ocorreu um erro ao inicializar a página'}
+            </p>
+            
+            {/* Show pending prompt if exists */}
+            {pendingPrompt && (
+              <div className="mt-6 p-4 bg-white rounded-lg border border-orange-200 shadow-sm">
+                <p className="text-xs font-medium text-gray-500 mb-2">Seu prompt será carregado:</p>
+                <p className="text-sm font-semibold text-gray-800">"{pendingPrompt}"</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      
+      {/* Main Content - Only show when initialization is complete */}
+      {!isInitializing && (
       <div className="font-sans bg-background text-foreground h-screen flex flex-col">
       <div className="bg-white py-[15px] py-[8px] border-b border-border-faint flex items-center justify-between shadow-sm">
         <HeaderBrandKit />
@@ -3348,6 +3156,7 @@ Focus on the key sections and content, making it clean and modern.`;
           {!hasInitialSubmission ? (
             <div className="p-4 border-b border-border">
               <SidebarInput
+                initialInstructions={homeContextInput}
                 onSubmit={(url, style, model, instructions) => {
                   // Mark that we've had an initial submission
                   setHasInitialSubmission(true);
@@ -3940,15 +3749,12 @@ Focus on the key sections and content, making it clean and modern.`;
           </div>
           <div className="flex-1 relative overflow-hidden">
             {renderMainContent()}
-          </div>
         </div>
       </div>
-
-
-
-
     </div>
-    </HeaderProvider>
+  </div>
+  )}
+</HeaderProvider>
   );
 }
 

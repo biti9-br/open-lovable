@@ -10,7 +10,6 @@ import HeaderBrandKit from '@/components/shared/header/BrandKit/BrandKit';
 import { HeaderProvider } from '@/components/shared/header/HeaderContext';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
-// Import icons from centralized module to avoid Turbopack chunk issues
 import { 
   FiFile, 
   FiChevronRight, 
@@ -25,6 +24,10 @@ import {
 } from '@/lib/icons';
 import { motion } from 'framer-motion';
 import CodeApplicationProgress, { type CodeApplicationState } from '@/components/CodeApplicationProgress';
+
+// Global trackers for sandbox creation to handle React StrictMode remounts
+let globalSandboxPromise: Promise<any> | null = null;
+let lastSandboxRequestParams: string | null = null;
 
 interface InitialGenerationData {
   url?: string;
@@ -138,6 +141,7 @@ function AISandboxPage({ initialData }: AISandboxPageProps = {}) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const chatMessagesRef = useRef<HTMLDivElement>(null);
   const codeDisplayRef = useRef<HTMLDivElement>(null);
+  const sandboxCreationRef = useRef<boolean>(false);
   
   const [codeApplicationState, setCodeApplicationState] = useState<CodeApplicationState>({
     stage: null
@@ -176,6 +180,7 @@ function AISandboxPage({ initialData }: AISandboxPageProps = {}) {
   const [isInitializing, setIsInitializing] = useState(true);
   const [initializationStage, setInitializationStage] = useState<'loading' | 'sandbox-creating' | 'ready' | 'error'>('loading');
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const initializationStarted = useRef(false);
 
   const fetchInitializationData = async (initSessionId: string) => {
     try {
@@ -206,8 +211,11 @@ function AISandboxPage({ initialData }: AISandboxPageProps = {}) {
     let sandboxCreated = false;
 
     const initializePage = async () => {
-      // Prevent double execution in React StrictMode
-      if (sandboxCreated) return;
+      // NOTE: We don't return early here if initializationStarted.current is true
+      // because the second mount in StrictMode needs its own setIsInitializing(false) call.
+      // Instead, we guard the specific side-effects.
+      initializationStarted.current = true;
+      let initializationError = false;
       
       // RESET ALL LOADING AND UI STATES
       setLoading(false);
@@ -409,6 +417,7 @@ function AISandboxPage({ initialData }: AISandboxPageProps = {}) {
         }
       } catch (error) {
         console.error('[ai-sandbox] Failed to create or restore sandbox:', error);
+        initializationError = true;
         setInitializationStage('error');
         if (isMounted) {
           addChatMessage('Failed to create or restore sandbox.', 'error');
@@ -417,7 +426,7 @@ function AISandboxPage({ initialData }: AISandboxPageProps = {}) {
         if (isMounted) {
           setLoading(false);
           // Mark initialization as complete (ready or error)
-          if (initializationStage !== 'error') {
+          if (!initializationError) {
             setInitializationStage('ready');
             console.log('[init] Initialization complete, page is ready');
           }
@@ -694,92 +703,103 @@ function AISandboxPage({ initialData }: AISandboxPageProps = {}) {
     }
   };
 
-  const sandboxCreationRef = useRef<boolean>(false);
-  
   const createSandbox = async (fromHomeScreen = false) => {
-    // Prevent duplicate sandbox creation
-    if (sandboxCreationRef.current) {
+    // If it's an auto-creation during init, use the global promise to prevent doubles
+    if (fromHomeScreen && globalSandboxPromise) {
+      console.log('[createSandbox] Using existing global sandbox promise...');
+      try {
+        const data = await globalSandboxPromise;
+        if (data) {
+          setSandboxData(data);
+          updateStatus('Sandbox active', true);
+          return data;
+        }
+      } catch (err) {
+        console.error('[createSandbox] Global promise failed, will retry...');
+        globalSandboxPromise = null;
+      }
+    }
+
+    // Prevent duplicate sandbox creation within same instance
+    if (sandboxCreationRef.current && !fromHomeScreen) {
       console.log('[createSandbox] Sandbox creation already in progress, skipping...');
       return null;
     }
     
-    sandboxCreationRef.current = true;
-    console.log('[createSandbox] Starting sandbox creation...');
-    setLoading(true);
-    setShowLoadingBackground(true);
-    updateStatus('Creating sandbox...', false);
-    setResponseArea([]);
-    setScreenshotError(null);
-    
-    try {
-      const response = await fetch('/api/create-ai-sandbox-v2', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({})
-      });
+    const startCreation = async () => {
+      console.log('[createSandbox] Starting sandbox creation...');
+      setLoading(true);
+      setShowLoadingBackground(true);
+      updateStatus('Creating sandbox...', false);
+      setResponseArea([]);
+      setScreenshotError(null);
       
-      const data = await response.json();
-      console.log('[createSandbox] Response data:', data);
-      
-      if (data.success) {
-        sandboxCreationRef.current = false; // Reset the ref on success
-        console.log('[createSandbox] Setting sandboxData from creation:', data);
-        setSandboxData(data);
-        updateStatus('Sandbox active', true);
-        log('Sandbox created successfully!');
-        log(`Sandbox ID: ${data.sandboxId}`);
-        log(`URL: ${data.url}`);
+      try {
+        const response = await fetch('/api/create-ai-sandbox-v2', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
         
-        // Update URL with sandbox ID
-        const newParams = new URLSearchParams(searchParams.toString());
-        newParams.set('sandbox', data.sandboxId);
-        newParams.set('model', aiModel);
-        router.push(`/generation?${newParams.toString()}`, { scroll: false });
+        const data = await response.json();
+        console.log('[createSandbox] Response data:', data);
         
-        // Fade out loading background after sandbox loads
-        setTimeout(() => {
-          setShowLoadingBackground(false);
-        }, 3000);
-        
-        if (data.structure) {
-          displayStructure(data.structure);
-        }
-        
-        // Fetch sandbox files after creation
-        setTimeout(fetchSandboxFiles, 1000);
-        
-        // For Vercel sandboxes, Vite is already started during setupViteApp
-        // No need to restart it immediately after creation
-        // Only restart if there's an actual issue later
-        console.log('[createSandbox] Sandbox ready with Vite server running');
-        
-        // Only add welcome message if not coming from home screen
-        if (!fromHomeScreen) {
-          addChatMessage(`Sandbox created! ID: ${data.sandboxId}. I now have context of your sandbox and can help you build your app. Just ask me to create components and I'll automatically apply them!
-
-Tip: I automatically detect and install npm packages from your code imports (like react-router-dom, axios, etc.)`, 'system');
-        }
-        
-        setTimeout(() => {
-          if (iframeRef.current) {
-            iframeRef.current.src = data.url;
+        if (data.success) {
+          sandboxCreationRef.current = false;
+          console.log('[createSandbox] Setting sandboxData from creation:', data);
+          setSandboxData(data);
+          updateStatus('Sandbox active', true);
+          log('Sandbox created successfully!');
+          log(`Sandbox ID: ${data.sandboxId}`);
+          log(`URL: ${data.url}`);
+          
+          // Update URL with sandbox ID
+          const newParams = new URLSearchParams(searchParams.toString());
+          newParams.set('sandbox', data.sandboxId);
+          newParams.set('model', aiModel);
+          router.push(`/generation?${newParams.toString()}`, { scroll: false });
+          
+          // Fade out loading background after sandbox loads
+          setTimeout(() => {
+            setShowLoadingBackground(false);
+          }, 3000);
+          
+          if (data.structure) {
+            displayStructure(data.structure);
           }
-        }, 100);
-        
-        // Return the sandbox data so it can be used immediately
-        return data;
-      } else {
-        throw new Error(data.error || 'Unknown error');
+          
+          // Fetch sandbox files after creation
+          setTimeout(fetchSandboxFiles, 1000);
+          
+          setTimeout(() => {
+            if (iframeRef.current) {
+              iframeRef.current.src = data.url;
+            }
+          }, 100);
+          
+          return data;
+        } else {
+          throw new Error(data.error || 'Unknown error');
+        }
+      } catch (error: any) {
+        console.error('[createSandbox] Error:', error);
+        updateStatus('Error', false);
+        log(`Failed to create sandbox: ${error.message}`, 'error');
+        addChatMessage(`Failed to create sandbox: ${error.message}`, 'system');
+        globalSandboxPromise = null; // Clear on error
+        throw error;
+      } finally {
+        setLoading(false);
+        sandboxCreationRef.current = false;
       }
-    } catch (error: any) {
-      console.error('[createSandbox] Error:', error);
-      updateStatus('Error', false);
-      log(`Failed to create sandbox: ${error.message}`, 'error');
-      addChatMessage(`Failed to create sandbox: ${error.message}`, 'system');
-      throw error;
-    } finally {
-      setLoading(false);
-      sandboxCreationRef.current = false; // Reset the ref
+    };
+
+    if (fromHomeScreen) {
+      globalSandboxPromise = startCreation();
+      return globalSandboxPromise;
+    } else {
+      sandboxCreationRef.current = true;
+      return startCreation();
     }
   };
 
@@ -3760,7 +3780,17 @@ Focus on the key sections and content, making it clean and modern.`;
 
 export default function Page() {
   return (
-    <Suspense fallback={<div className="flex items-center justify-center min-h-screen">Loading...</div>}>
+    <Suspense fallback={
+      <div className="flex items-center justify-center min-h-screen bg-gradient-to-br from-orange-50 via-white to-gray-50">
+        <div className="text-center max-w-md px-6">
+          <div className="mb-6">
+            <div className="w-20 h-20 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
+          </div>
+          <h2 className="text-2xl font-bold text-gray-800 mb-3">Preparando ambiente...</h2>
+          <p className="text-sm text-gray-600 mb-4">Carregando configurações iniciais</p>
+        </div>
+      </div>
+    }>
       <AISandboxPage />
     </Suspense>
   );
